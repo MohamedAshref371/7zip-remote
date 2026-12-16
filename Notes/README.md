@@ -9,6 +9,7 @@ validated. The release candidate isolates its preferences from upstream 7-Zip,
 adds an exact-read performance warning, and has a local release gate. See the
 [release-candidate notes](27-release-candidate.md),
 [validation and benchmarks](26-development-validation.md), and the root README.
+The [roadmap](30-roadmap.md) lists the remaining work for stable v1.0.0.
 The sections below preserve the original study.
 
 ## Conclusion
