@@ -6,12 +6,18 @@
 #include "../../Common/HttpInStream.h"
 #include "ArchiveOpenCallback.h"
 #include "RemoteProgress.h"
+#include "../../../Common/UTFConvert.h"
 #include "../../Archive/IArchiveReadRange.h"
 
 inline bool IsHttpArchiveUrl(const UString &path)
 {
-  return path.IsPrefixedBy_Ascii_NoCase("http://")
-      || path.IsPrefixedBy_Ascii_NoCase("https://");
+  // Pasted links may start with spaces or invisible direction marks; the
+  // transport removes the same padding before using the URL.
+  unsigned start = 0;
+  while (start < path.Len() && NWindows::IsHttpUrlPadding(path[start])) ++start;
+  const wchar_t *p = path.Ptr(start);
+  return IsString1PrefixedByString2_NoCase_Ascii(p, "http://")
+      || IsString1PrefixedByString2_NoCase_Ascii(p, "https://");
 }
 
 class CRemoteArchiveSource
@@ -46,6 +52,50 @@ public:
     return message;
   }
 
+  static int HexValue(wchar_t c)
+  {
+    if (c >= L'0' && c <= L'9') return c - L'0';
+    if (c >= L'a' && c <= L'f') return c - L'a' + 10;
+    if (c >= L'A' && c <= L'F') return c - L'A' + 10;
+    return -1;
+  }
+
+  // Decode %XX UTF-8 escapes of one path segment; keep the raw text if invalid.
+  static UString DecodeSegment(const UString &url, unsigned start, unsigned end)
+  {
+    AString bytes;
+    bool escaped = false;
+    for (unsigned i = start; i < end; ++i)
+    {
+      const wchar_t c = url[i];
+      if (c == L'%' && i + 2 < end
+          && HexValue(url[i + 1]) >= 0 && HexValue(url[i + 2]) >= 0)
+      {
+        bytes += (char)(HexValue(url[i + 1]) * 16 + HexValue(url[i + 2]));
+        i += 2;
+        escaped = true;
+      }
+      else if (c < 0x80) bytes += (char)c;
+      else return url.Mid(start, end - start); // already decoded text
+    }
+    UString decoded;
+    if (escaped && ConvertUTF8ToUnicode(bytes, decoded)) return decoded;
+    return url.Mid(start, end - start);
+  }
+
+  static bool IsSafeNameChar(wchar_t c)
+  {
+    if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z')
+        || (c >= L'0' && c <= L'9') || c == L'-' || c == L'_' || c == L'.')
+      return true;
+    if (c < 0xa0) return false; // other ASCII, C1 controls
+    // Bidirectional controls can disguise the displayed extension.
+    if (c == 0x061c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e)
+        || (c >= 0x2066 && c <= 0x2069) || c == 0xfeff || c == 0xfffd)
+      return false;
+    return true;
+  }
+
   static UString DisplayNameFromUrl(const UString &url)
   {
     // Never use a URL as a local path or expose signed query/userinfo in output.
@@ -56,15 +106,12 @@ public:
       if (url[i] == L'?' || url[i] == L'#') { end = i; break; }
     unsigned start = end;
     while (start && url[start - 1] != L'/') --start;
-    if (start < end && end - start <= 160)
+    const UString segment = start < end ? DecodeSegment(url, start, end) : UString();
+    if (!segment.IsEmpty() && segment.Len() <= 160)
     {
       name.Empty();
-      for (unsigned i = start; i < end; ++i)
-      {
-        const wchar_t c = url[i];
-        name += ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z')
-            || (c >= L'0' && c <= L'9') || c == L'-' || c == L'_' || c == L'.') ? c : L'_';
-      }
+      for (unsigned i = 0; i < segment.Len(); ++i)
+        name += IsSafeNameChar(segment[i]) ? segment[i] : L'_';
       if (name == L"." || name == L"..")
         name = "remote-archive";
     }

@@ -79,11 +79,14 @@ HRESULT CHttpInStream::Open(const wchar_t *url, const NWindows::CHttpRangeOption
   _blockSize = _exactReads ? kBlockSize : options.BlockSize;
   try
   {
-    _failure = Source.Open(url, options);
+    // The transport and the disk-cache identity must see the same URL.
+    std::wstring normalized;
+    if (!url || !NWindows::NormalizeHttpUrlInput(url, normalized)) normalized.clear();
+    _failure = Source.Open(url && !normalized.empty() ? normalized.c_str() : url, options);
     if (_failure == S_OK)
     {
       if (options.DiskCache.Enabled) Source.ReportStage(NWindows::kHttpCheckingCache);
-      try { _failure = DiskCache.Open(options.DiskCache, url, Source, _exactReads, _blockSize); }
+      try { _failure = DiskCache.Open(options.DiskCache, normalized.c_str(), Source, _exactReads, _blockSize); }
       catch (...) { DiskCache.Close(); DiskCache.Status = L"Cache unavailable (memory only)"; }
     }
     if (_failure == S_OK) Source.ReportStage(NWindows::kHttpReadingHeaders);

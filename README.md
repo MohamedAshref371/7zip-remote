@@ -13,8 +13,8 @@ archive.
 for published downloads. The stable v1.0.0 release awaits real-server and
 clean-machine acceptance. See the [rc2 candidate notes](Notes/29-release-candidate-rc2.md),
 [rc1 notes](Notes/27-release-candidate.md),
-[development validation](Notes/26-development-validation.md) and
-[implementation notes](Notes/README.md).
+[development validation](Notes/26-development-validation.md),
+[implementation notes](Notes/README.md) and the [roadmap](Notes/30-roadmap.md).
 
 ## Features
 
@@ -42,7 +42,7 @@ clean-machine acceptance. See the [rc2 candidate notes](Notes/29-release-candida
   Refresh and URL renewal; unchecked uses the selected block size.
   Each block size and exact mode uses a separate cache generation. Cache reuse
   keeps the existing ETag/explicit-consent rules and integrity checks.
-- **Renew expired links:** File ? Renew archive URL... opens a replacement link,
+- **Renew expired links:** File → Renew archive URL... opens a replacement link,
   retaining the current folder and selection where possible. Linking previous
   cached parts requires separate consent to partial verification. Failed renewal
   preserves the previous view; interrupted extraction is restarted manually.
@@ -59,6 +59,16 @@ clean-machine acceptance. See the [rc2 candidate notes](Notes/29-release-candida
 - **Network diagnostics:** actionable messages for denied or expired links,
   authentication requirements, rate limits, server failures, unsupported partial
   downloads, and connection errors. Messages exclude URLs and access tokens.
+- **System proxy:** uses the Windows proxy configuration, including PAC scripts
+  and automatic detection, on Windows 8.1 and later; older systems use the
+  user's static proxy. Loopback addresses connect directly. Proxy authentication
+  is not supported yet.
+- **Pasted links:** surrounding spaces, invisible direction marks and `#fragments`
+  are removed; non-ASCII path and query text is sent as UTF-8 percent escapes,
+  and internationalized host names are converted to Punycode. Already encoded
+  and signed URLs are sent unchanged. The panel title shows the decoded file name.
+- **Sharing pages:** when a link returns an HTML page instead of the archive, the
+  error explains how to copy the direct download link from the browser.
 - **File Manager network progress:** downloaded body bytes, an approximate total
   download for selected ZIP/7z/RAR/RAR5/ISO extraction/testing, average transfer speed, and
   HTTP request count. Archive size is shown separately as a reference.
@@ -157,7 +167,7 @@ those choices still change Windows file associations.
 
 ### Renew a download link
 
-With a remote archive open, choose **File ? Renew archive URL...** and paste a
+With a remote archive open, choose **File → Renew archive URL...** and paste a
 new direct URL. The command also becomes an offered action after HTTP 403/404/410
 errors during extraction/testing, or after a failed Refresh. Prompts wait until
 the current operation and its error dialogs finish.
@@ -208,7 +218,7 @@ their existing behavior.
   responses and a known total size are required. Strict mode additionally needs
   a strong ETag on every response.
 - Remote archives are read-only and currently single-volume.
-- Browser login/cookies, sharing-page resolution,
+- Browser login/cookies, sharing-page resolution, proxy authentication
   and automatic full-download fallback are not implemented.
 - Failed partial ranges restart from their beginning; retry bytes count toward
   actual downloads. Source identity, range and size checks remain active.

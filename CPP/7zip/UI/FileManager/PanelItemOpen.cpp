@@ -792,6 +792,7 @@ void CPanel::OpenRemoteArchiveDialog()
 {
   CRemoteOpenDialog dialog;
   if (dialog.Create(GetParent()) != IDOK) return;
+  dialog.Value.Trim(); // pasted links often carry surrounding spaces
   if (!IsHttpArchiveUrl(dialog.Value))
   {
     MessageBox_Error(RemoteLang(L"Enter a direct HTTP or HTTPS archive URL."));
