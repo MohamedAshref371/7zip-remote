@@ -294,13 +294,11 @@ bool HostToAscii(const std::wstring &host, std::wstring &ascii)
   // Kernel32 exports IdnToAscii since Vista; Normaliz.dll provides it on older systems.
   Func_IdnToAscii idnToAscii = NULL;
   HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
-  if (kernel) idnToAscii = reinterpret_cast<Func_IdnToAscii>(
-      reinterpret_cast<void *>(GetProcAddress(kernel, "IdnToAscii")));
+  if (kernel) idnToAscii = Z7_GET_PROC_ADDRESS(Func_IdnToAscii, kernel, "IdnToAscii");
   if (!idnToAscii)
   {
     HMODULE normaliz = LoadLibraryExW(L"normaliz.dll", NULL, 0x800 /* LOAD_LIBRARY_SEARCH_SYSTEM32 */);
-    if (normaliz) idnToAscii = reinterpret_cast<Func_IdnToAscii>(
-        reinterpret_cast<void *>(GetProcAddress(normaliz, "IdnToAscii")));
+    if (normaliz) idnToAscii = Z7_GET_PROC_ADDRESS(Func_IdnToAscii, normaliz, "IdnToAscii");
   }
   if (!idnToAscii || host.size() > 1024) return false;
   wchar_t buffer[1024];
@@ -310,10 +308,11 @@ bool HostToAscii(const std::wstring &host, std::wstring &ascii)
   return true;
 }
 
+// The caller passes one code point: a BMP character or a complete surrogate pair.
 bool AppendPercentUtf8(std::wstring &output, const wchar_t *text, int count)
 {
-  char bytes[64];
-  const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, count,
+  char bytes[8];
+  const int size = WideCharToMultiByte(CP_UTF8, 0, text, count,
       bytes, sizeof(bytes), NULL, NULL);
   if (size <= 0) return false;
   static const wchar_t hex[] = L"0123456789ABCDEF";
@@ -364,9 +363,13 @@ bool NormalizeHttpUrlInput(const std::wstring &input, std::wstring &url)
     if (c > 0x20 && c < 0x7f) { url += c; ++i; continue; }
     if (c < 0x20 || c == 0x7f) return false; // other control characters stay invalid
     size_t next = i + 1;
-    // Keep surrogate pairs together; a lone surrogate fails UTF-8 conversion.
-    if (c >= 0xd800 && c <= 0xdbff && next < rest.size()
-        && rest[next] >= 0xdc00 && rest[next] <= 0xdfff) ++next;
+    // Keep surrogate pairs together; a lone surrogate is invalid UTF-16.
+    if (c >= 0xd800 && c <= 0xdfff)
+    {
+      if (c > 0xdbff || next >= rest.size() || rest[next] < 0xdc00 || rest[next] > 0xdfff)
+        return false;
+      ++next;
+    }
     if (!AppendPercentUtf8(url, rest.c_str() + i, static_cast<int>(next - i))) return false;
     i = next;
   }
