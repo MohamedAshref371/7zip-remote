@@ -252,8 +252,23 @@ const wchar_t kUserAgent[] = L"7-Zip-Remote/" REMOTE_WIDEN(REMOTE_ARCHIVE_VERSIO
 // Use the proxy configuration that browsers use. Windows 8.1+ resolves system,
 // PAC and WPAD settings itself; older systems get the user's static proxy, then
 // the machine-wide WinHTTP setting. Proxy/server authentication stays disabled.
-HINTERNET OpenSession()
+bool IsLoopbackUrl(const std::wstring &url)
 {
+  URL_COMPONENTS parts = {};
+  parts.dwStructSize = sizeof(parts);
+  parts.dwHostNameLength = static_cast<DWORD>(-1);
+  if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || !parts.lpszHostName) return false;
+  const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+  return _wcsicmp(host.c_str(), L"localhost") == 0 || host.compare(0, 4, L"127.") == 0
+      || host == L"[::1]" || host == L"::1";
+}
+
+// Loopback sources (local servers and tests) never use a proxy or WPAD discovery.
+HINTERNET OpenSession(bool direct)
+{
+  if (direct)
+    return WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
   HINTERNET session = WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
   if (session) return session;
@@ -440,7 +455,7 @@ HRESULT CHttpRangeSource::Open(const wchar_t *url, const CHttpRangeOptions &opti
   std::wstring normalized;
   if (!NormalizeHttpUrlInput(url, normalized))
     return Fail(kInvalidUrlMessage, E_INVALIDARG);
-  _session = OpenSession();
+  _session = OpenSession(IsLoopbackUrl(normalized));
   if (!_session) return Fail("Cannot create HTTP session.", LastErrorResult());
   if (!WinHttpSetTimeouts(_session, options.TimeoutMs, options.TimeoutMs,
       options.TimeoutMs, options.TimeoutMs))
@@ -485,8 +500,6 @@ HRESULT CHttpRangeSource::SetUrl(const std::wstring &url)
   if (!_connection) return Fail("Cannot create HTTP connection.", LastErrorResult());
   _url = url;
   _secure = secure;
-  _loopback = _wcsicmp(host.c_str(), L"localhost") == 0 || host.compare(0, 4, L"127.") == 0
-      || host == L"[::1]" || host == L"::1";
   return S_OK;
 }
 
@@ -573,12 +586,6 @@ HRESULT CHttpRangeSource::RequestOnce(ULONGLONG start, unsigned length, bool pro
       (_secure ? WINHTTP_FLAG_SECURE : 0) | WINHTTP_FLAG_ESCAPE_DISABLE));
   if (!request.Value) return Fail("Cannot create HTTP request.", LastErrorResult());
   if (!request.Initialize()) return Fail("Cannot configure asynchronous HTTP request.", LastErrorResult());
-  if (_loopback)
-  {
-    WINHTTP_PROXY_INFO direct = { WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL };
-    if (!WinHttpSetOption(request.Value, WINHTTP_OPTION_PROXY, &direct, sizeof(direct)))
-      return Fail("Cannot configure HTTP request policy.", LastErrorResult());
-  }
   const auto wait = [&](BOOL started) -> HRESULT
   {
     if (!started) return FailNetwork();

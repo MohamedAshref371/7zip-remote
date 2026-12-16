@@ -53,7 +53,6 @@ class CHttpRangeSource
   std::wstring _url;
   std::wstring _etag;
   bool _secure = false;
-  bool _loopback = false; // never sent through a proxy or WPAD discovery
   bool _ready = false;
   bool _retryable = false;
   unsigned _retryDelayMs = 0;

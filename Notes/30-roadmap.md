@@ -82,8 +82,9 @@ Results are recorded in a stable acceptance note before tagging v1.0.0.
 applies the same system proxy, PAC script and WPAD settings as browsers. When
 that access type is unavailable, the static proxy and bypass list from the
 current user's Internet settings are used, and finally WinHTTP's machine-wide
-setting (`netsh winhttp`). Requests to `localhost`, `127.0.0.0/8` and `[::1]`
-always connect directly, without proxy discovery. Previously only the
+setting (`netsh winhttp`). Sessions opened for `localhost`, `127.0.0.0/8` or
+`[::1]` connect directly, without proxy discovery (WinHTTP does not allow a
+per-request proxy override on automatic-proxy sessions). Previously only the
 machine-wide setting was read, so most users behind a system proxy could not
 connect. Proxy authentication remains unsupported (item 1.5); HTTP 407 keeps
 its existing diagnostic.
