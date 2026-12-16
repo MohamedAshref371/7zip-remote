@@ -1,4 +1,4 @@
-// Experimental Windows HTTP byte-range transport. No archive dependencies.
+// Windows HTTP byte-range transport. No archive dependencies.
 #ifndef ZIP7_INC_HTTP_RANGE_SOURCE_H
 #define ZIP7_INC_HTTP_RANGE_SOURCE_H
 
@@ -27,6 +27,23 @@ struct CHttpRangeOptions
   void *ProgressContext = NULL; // scoped to the current operation
   void (*OperationStage)(void *, unsigned) = NULL;
 };
+
+// Whitespace and invisible direction marks that surround links copied from
+// documents, chats and right-to-left text.
+inline bool IsHttpUrlPadding(wchar_t c)
+{
+  return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' || c == 0xa0 || c == 0x3000
+      || c == 0x200b || c == 0x200e || c == 0x200f || c == 0x061c || c == 0xfeff
+      || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+}
+
+// Normalize a URL typed or pasted by the user, as browsers do: trim padding,
+// drop embedded tabs/line breaks and the fragment, UTF-8 percent-encode non-ASCII
+// path/query text and convert internationalized host names to Punycode. Existing
+// escapes and reserved characters are preserved; a valid ASCII URL is unchanged.
+// Returns false for text that cannot form a URL (control characters, invalid
+// UTF-16, unconvertible host names). Redirect targets are never normalized.
+bool NormalizeHttpUrlInput(const std::wstring &input, std::wstring &url);
 
 class CHttpRangeSource
 {

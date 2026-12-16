@@ -39,6 +39,7 @@ def main():
     suites = [
         ('test_localization.py', '--agent', agent),
         ('test_cli.py', '--exe', console),
+        ('test_url_input.py', '--exe', console),
         ('test_agent.py', '--exe', agent),
         ('test_redirect.py', '--exe', console, '--agent', agent),
         ('test_retry.py', '--exe', console, '--agent', agent),

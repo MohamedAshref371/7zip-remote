@@ -83,6 +83,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         mode, name = parts
+        name = urllib.parse.unquote(name)  # clients percent-encode non-ASCII names
         virtual = name == "pattern.bin"
         blob = self.server.files.get(name)
         if not virtual and blob is None:
@@ -103,6 +104,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                             cookie=self.headers.get("Cookie"),
                                             authorization=self.headers.get("Authorization"),
                                             referer=self.headers.get("Referer"),
+                                            user_agent=self.headers.get("User-Agent"),
                                             at=time.monotonic(),
                                             path=self.path))
         fault = self.server.failures.get(mode)
@@ -163,6 +165,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if hold and mode.endswith('headers'):
             self.hold_until_disconnected()
             return
+        if mode == "html-page":
+            # A sharing page: full HTML response, no byte-range support.
+            page = b"<!DOCTYPE html><html><body>Download</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
         if mode == "ignore":
             self.send_response(200)
             self.send_header("Content-Length", str(total))
@@ -200,6 +211,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if mode == "encoded":
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", "multipart/byteranges; boundary=x" if mode == "multipart"
+                         else "text/html; charset=utf-8" if mode == "html-range"
                          else "application/octet-stream")
         # Deliberately no Accept-Ranges header: successful GET is authoritative.
         chunked = mode in ("chunked", "extra-body") or (fail_body and fault.get('kind') == 'short-chunked')

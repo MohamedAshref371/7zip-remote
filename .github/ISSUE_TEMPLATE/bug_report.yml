@@ -1,0 +1,71 @@
+name: Bug report
+description: Report a problem opening, browsing or extracting a remote archive.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. **Do not paste the full download URL**:
+        signed links often contain access tokens. The host name (for example,
+        `github.com` or `s3.amazonaws.com`) is enough.
+  - type: input
+    id: version
+    attributes:
+      label: 7-Zip Remote version
+      description: Shown in Help → About 7-Zip Remote.
+      placeholder: 1.0.0-rc2
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface
+      options:
+        - File Manager (7zRemoteFM.exe)
+        - Console (7z.exe)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2 x64
+  - type: input
+    id: host
+    attributes:
+      label: Server host name (not the full URL)
+      placeholder: example-mirror.org
+  - type: dropdown
+    id: format
+    attributes:
+      label: Archive type
+      options: [ZIP, 7z, RAR, RAR5, ISO, TAR, Other or unknown]
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - Direct connection
+        - System or company proxy
+        - VPN
+        - Not sure
+  - type: textarea
+    id: message
+    attributes:
+      label: Error message
+      description: Copy the exact message, including any "(HTTP nnn)" suffix.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. File → Open URL...
+        2. Archive type: Auto, ETag verification on, 256 KiB blocks
+        3. Selected docs/readme.txt and pressed Extract
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result

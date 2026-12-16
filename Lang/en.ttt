@@ -801,3 +801,7 @@ Range body exceeds its declared length.
 The server sent an incomplete byte range. Check your connection and reopen the archive.
 900133
 Download block size:
+900134
+The URL contains characters that cannot be used in a web address. Copy the link again and retry.
+900135
+This link opens a web page, not the archive file. Open the link in a browser, start the download, then copy the direct download link (for example, from the browser's downloads list) and open that link instead.

@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "HttpRangeSource.h"
+#include "../7zip/RemoteVersion.h"
 
 #include <winhttp.h>
 #include <algorithm>
@@ -239,6 +240,155 @@ std::wstring ResolveRedirect(const std::wstring &base, std::wstring target)
   }
   return origin + output + suffix;
 }
+
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+
+#define REMOTE_WIDEN2(x) L##x
+#define REMOTE_WIDEN(x) REMOTE_WIDEN2(x)
+const wchar_t kUserAgent[] = L"7-Zip-Remote/" REMOTE_WIDEN(REMOTE_ARCHIVE_VERSION);
+
+// Use the proxy configuration that browsers use. Windows 8.1+ resolves system,
+// PAC and WPAD settings itself; older systems get the user's static proxy, then
+// the machine-wide WinHTTP setting. Proxy/server authentication stays disabled.
+bool IsLoopbackUrl(const std::wstring &url)
+{
+  URL_COMPONENTS parts = {};
+  parts.dwStructSize = sizeof(parts);
+  parts.dwHostNameLength = static_cast<DWORD>(-1);
+  if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || !parts.lpszHostName) return false;
+  const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+  return _wcsicmp(host.c_str(), L"localhost") == 0 || host.compare(0, 4, L"127.") == 0
+      || host == L"[::1]" || host == L"::1";
+}
+
+// Loopback sources (local servers and tests) never use a proxy or WPAD discovery.
+HINTERNET OpenSession(bool direct)
+{
+  if (direct)
+    return WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+  HINTERNET session = WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+  if (session) return session;
+  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG user = {};
+  if (WinHttpGetIEProxyConfigForCurrentUser(&user))
+  {
+    if (user.lpszProxy && *user.lpszProxy)
+      session = WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_NAMED_PROXY, user.lpszProxy,
+          user.lpszProxyBypass && *user.lpszProxyBypass ? user.lpszProxyBypass : WINHTTP_NO_PROXY_BYPASS,
+          WINHTTP_FLAG_ASYNC);
+    if (user.lpszAutoConfigUrl) GlobalFree(user.lpszAutoConfigUrl);
+    if (user.lpszProxy) GlobalFree(user.lpszProxy);
+    if (user.lpszProxyBypass) GlobalFree(user.lpszProxyBypass);
+  }
+  if (session) return session;
+  return WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+}
+
+bool IsHtmlType(const std::wstring &type)
+{
+  return _wcsnicmp(type.c_str(), L"text/html", 9) == 0
+      || _wcsnicmp(type.c_str(), L"application/xhtml+xml", 21) == 0;
+}
+
+const char kInvalidUrlMessage[] = "The URL contains characters that cannot be used in a web address. Copy the link again and retry.";
+
+const char kWebPageMessage[] = "This link opens a web page, not the archive file. Open the link in a browser, start the download, then copy the direct download link (for example, from the browser's downloads list) and open that link instead.";
+
+typedef int (WINAPI *Func_IdnToAscii)(DWORD, LPCWSTR, int, LPWSTR, int);
+
+bool HostToAscii(const std::wstring &host, std::wstring &ascii)
+{
+  ascii = host;
+  bool plain = true;
+  for (const wchar_t c : host) if (c > 0x7e) plain = false;
+  if (plain) return true;
+  // Kernel32 exports IdnToAscii since Vista; Normaliz.dll provides it on older systems.
+  Func_IdnToAscii idnToAscii = NULL;
+  HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+  if (kernel) idnToAscii = Z7_GET_PROC_ADDRESS(Func_IdnToAscii, kernel, "IdnToAscii");
+  if (!idnToAscii)
+  {
+    HMODULE normaliz = LoadLibraryExW(L"normaliz.dll", NULL, 0x800 /* LOAD_LIBRARY_SEARCH_SYSTEM32 */);
+    if (normaliz) idnToAscii = Z7_GET_PROC_ADDRESS(Func_IdnToAscii, normaliz, "IdnToAscii");
+  }
+  if (!idnToAscii || host.size() > 1024) return false;
+  wchar_t buffer[1024];
+  const int size = idnToAscii(0, host.c_str(), static_cast<int>(host.size()), buffer, 1024);
+  if (size <= 0) return false;
+  ascii.assign(buffer, static_cast<size_t>(size));
+  return true;
+}
+
+// The caller passes one code point: a BMP character or a complete surrogate pair.
+bool AppendPercentUtf8(std::wstring &output, const wchar_t *text, int count)
+{
+  char bytes[8];
+  const int size = WideCharToMultiByte(CP_UTF8, 0, text, count,
+      bytes, sizeof(bytes), NULL, NULL);
+  if (size <= 0) return false;
+  static const wchar_t hex[] = L"0123456789ABCDEF";
+  for (int i = 0; i < size; ++i)
+  {
+    const unsigned char b = static_cast<unsigned char>(bytes[i]);
+    output += L'%';
+    output += hex[b >> 4];
+    output += hex[b & 15];
+  }
+  return true;
+}
+}
+
+bool NormalizeHttpUrlInput(const std::wstring &input, std::wstring &url)
+{
+  url.clear();
+  // Browsers drop tabs/line breaks inside pasted URLs and trim surrounding padding.
+  std::wstring text;
+  for (const wchar_t c : input)
+    if (c != L'\t' && c != L'\r' && c != L'\n') text += c;
+  size_t begin = 0, end = text.size();
+  while (begin < end && IsHttpUrlPadding(text[begin])) ++begin;
+  while (end > begin && IsHttpUrlPadding(text[end - 1])) --end;
+  text = text.substr(begin, end - begin);
+  const size_t fragment = text.find(L'#'); // never sent to servers
+  if (fragment != std::wstring::npos) text.erase(fragment);
+  const size_t scheme = text.find(L"://");
+  if (scheme == std::wstring::npos) { url = text; return true; } // SetUrl reports the error
+  const size_t authorityEnd = (std::min)(text.find_first_of(L"/?", scheme + 3), text.size());
+  std::wstring authority = text.substr(scheme + 3, authorityEnd - scheme - 3);
+  // Convert only a plain internationalized host[:port]; anything else is validated later.
+  size_t hostEnd = authority.size();
+  const size_t colon = authority.rfind(L':');
+  if (colon != std::wstring::npos && authority.find(L'[') == std::wstring::npos
+      && authority.find(L'@') == std::wstring::npos) hostEnd = colon;
+  std::wstring host;
+  if (authority.find(L'@') == std::wstring::npos)
+  {
+    if (!HostToAscii(authority.substr(0, hostEnd), host)) return false;
+    authority = host + authority.substr(hostEnd);
+  }
+  url = text.substr(0, scheme + 3) + authority;
+  const std::wstring rest = text.substr(authorityEnd);
+  for (size_t i = 0; i < rest.size();)
+  {
+    const wchar_t c = rest[i];
+    if (c > 0x20 && c < 0x7f) { url += c; ++i; continue; }
+    if (c < 0x20 || c == 0x7f) return false; // other control characters stay invalid
+    size_t next = i + 1;
+    // Keep surrogate pairs together; a lone surrogate is invalid UTF-16.
+    if (c >= 0xd800 && c <= 0xdfff)
+    {
+      if (c > 0xdbff || next >= rest.size() || rest[next] < 0xdc00 || rest[next] > 0xdfff)
+        return false;
+      ++next;
+    }
+    if (!AppendPercentUtf8(url, rest.c_str() + i, static_cast<int>(next - i))) return false;
+    i = next;
+  }
+  return true;
 }
 
 CHttpRangeSource::~CHttpRangeSource()
@@ -302,13 +452,15 @@ HRESULT CHttpRangeSource::Open(const wchar_t *url, const CHttpRangeOptions &opti
   if (IsCancelled()) return Fail("Cancelled.", E_ABORT);
   if (!url || options.TimeoutMs <= 0 || options.RequestDeadlineMs == 0)
     return Fail("Invalid source options.", E_INVALIDARG);
-  _session = WinHttpOpen(L"7-Zip-Range-Prototype/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+  std::wstring normalized;
+  if (!NormalizeHttpUrlInput(url, normalized))
+    return Fail(kInvalidUrlMessage, E_INVALIDARG);
+  _session = OpenSession(IsLoopbackUrl(normalized));
   if (!_session) return Fail("Cannot create HTTP session.", LastErrorResult());
   if (!WinHttpSetTimeouts(_session, options.TimeoutMs, options.TimeoutMs,
       options.TimeoutMs, options.TimeoutMs))
     return Fail("Cannot configure HTTP timeouts.", LastErrorResult());
-  HRESULT result = SetUrl(url);
+  HRESULT result = SetUrl(normalized);
   if (result != S_OK) return result;
   std::vector<unsigned char> probe;
   result = Request(0, 1, true, probe);
@@ -483,6 +635,11 @@ HRESULT CHttpRangeSource::RequestOnce(ULONGLONG start, unsigned length, bool pro
       return Fail("Missing, duplicate or invalid HTTP redirect Location.");
     return S_FALSE; // Request closes/drains before changing the connection.
   }
+  // Sharing links usually return an HTML page rather than the archive.
+  std::wstring pageType;
+  const bool html = Header(request.Value, WINHTTP_QUERY_CONTENT_TYPE, pageType) == S_OK
+      && IsHtmlType(pageType);
+  if (status == 200 && html) return Fail(kWebPageMessage);
   if (status == 200) return Fail("The server does not support partial downloads for this URL. Download the archive locally to open it.");
   if (status == 401) return Fail("The server requires authentication. Browser login sessions are not supported; use a direct download URL that grants access.");
   if (status == 403) return Fail("The server denied access. The download link may have expired; obtain a fresh direct download URL and check access permissions.");
@@ -552,6 +709,10 @@ HRESULT CHttpRangeSource::RequestOnce(ULONGLONG start, unsigned length, bool pro
     _retryable = true;
     return Fail("The server sent an incomplete byte range. Check your connection and reopen the archive.");
   }
+  // Accept archives mislabeled as HTML unless their first byte begins markup.
+  if (probe && html && (body[0] == '<' || body[0] == 0xef || body[0] == ' '
+      || body[0] == '\t' || body[0] == '\r' || body[0] == '\n'))
+    return Fail(kWebPageMessage);
   if (probe) { Size = total; _etag = tag; }
   ReportProgress();
   data.swap(body); // Publish only a complete, validated range.

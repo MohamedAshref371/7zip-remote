@@ -1,0 +1,18 @@
+7-Zip Remote Archive Support
+============================
+
+This repository is a modified copy of the 7-Zip source code by Igor Pavlov.
+The remote-archive extension is distributed under the same terms as the
+upstream files it modifies or extends.
+
+  - Most files: GNU Lesser General Public License, version 2.1 or later
+    (see DOC/copying.txt).
+  - CPP/7zip/Compress/Rar* files: GNU LGPL with the unRAR license restriction
+    (see DOC/unRarLicense.txt). The unRAR code may not be used to re-create the
+    RAR compression algorithm.
+  - Some files are under BSD licenses or are public domain, as stated in
+    DOC/License.txt and in the files themselves.
+
+DOC/License.txt is the authoritative upstream license notice. Keep it, together
+with DOC/copying.txt and DOC/unRarLicense.txt, when you distribute source code
+or binaries built from this repository.
