@@ -23,7 +23,7 @@ Sizes: **S** = hours, **M** = one or two days, **L** = about a week.
 |---|---|---|---|
 | 1.1 | Use the system proxy configuration (Windows 8.1+: system settings, PAC and WPAD; older Windows: the user's static proxy, then WinHTTP's own setting) | M | Done; needs desktop acceptance behind a real proxy |
 | 1.2 | Accept pasted URLs as browsers do: trim whitespace, drop the fragment, UTF-8 percent-encode non-ASCII path/query text, convert internationalized host names to Punycode | M | Done |
-| 1.3 | Explicit full-download fallback for servers without byte ranges (temporary file, cancellable, reuses the cache) | L | Planned |
+| 1.3 | Opt-in full-download fallback for servers without byte ranges: never automatic, only after the user confirms a warning (see the design constraints below); temporary file, cancellable, reuses the cache | L | Planned |
 | 1.4 | Proxy and Unicode URL integration tests | M | `test_url_input.py` added to the release gate; proxy acceptance is manual |
 | 1.5 | Proxy authentication with the signed-in Windows account (NTLM/Negotiate on HTTP 407 only; server authentication stays disabled) | M | Planned |
 
@@ -72,6 +72,31 @@ Results are recorded in a stable acceptance note before tagging v1.0.0.
 | 5.5 | ARM64 builds | M |
 | 5.6 | Browser integration through a registered protocol handler | L |
 | 5.7 | Documented procedure for merging each upstream 7-Zip release | Ongoing |
+
+## Design constraints for planned items
+
+### 1.3 Full-download fallback requires explicit consent
+
+Downloading the whole archive contradicts the purpose of the project, so the
+fallback is never taken silently:
+
+- When the server does not honor byte ranges, the open still fails by default
+  with the current diagnostic. The fallback is only offered, never automatic.
+- The File Manager shows a warning that the server does not support partial
+  downloads and that continuing downloads the entire archive, with its size
+  when the server reports one (or a note that the size is unknown). The user
+  must confirm; the default button is **Cancel**, and declining leaves the
+  current error behavior unchanged.
+- The console never falls back without an explicit switch; without it the
+  command fails as it does today. There is no interactive prompt that a script
+  could block on.
+- The consent applies to one open only and is not remembered per host, unless a
+  later item adds an explicit, visible setting for it.
+- The warning text follows the localization rules (new IDs in
+  `RemoteLangStrings.inc`, `Lang/en.ttt`, `Lang/ar.txt`) and contains no URL.
+- Loopback tests cover a server without range support: declined (open fails,
+  nothing downloaded beyond the probe), accepted (full download, cancellable,
+  temporary file removed), and the console with and without the switch.
 
 ## Notes on completed items
 
