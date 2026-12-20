@@ -84,7 +84,7 @@ def main():
 
         # With consent the archive is downloaded once, from the probe response.
         output, records = run('list', ['l', f'{base}/full/sample.zip?sig=private-token', SWITCH],
-                              True, ('docs/target.txt', 'the entire archive will be downloaded'))
+                              True, ('docs\\target.txt', 'the entire archive will be downloaded'))
         assert len(records) == 1, records
         for command in ('x', 'e'):
             out = work / ('extract-' + command)
