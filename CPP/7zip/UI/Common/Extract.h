@@ -31,6 +31,7 @@ struct CExtractOptionsBase
   bool ExcludeFileItems;
   #ifdef Z7_HTTP
   bool SkipHttpETag;
+  bool FullHttpDownload; // explicit consent to download the entire archive
   #endif
 
   bool PathMode_Force;
@@ -50,6 +51,7 @@ struct CExtractOptionsBase
       ExcludeFileItems(false),
       #ifdef Z7_HTTP
       SkipHttpETag(false),
+      FullHttpDownload(false),
       #endif
       PathMode_Force(false),
       OverwriteMode_Force(false),

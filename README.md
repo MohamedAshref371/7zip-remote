@@ -67,6 +67,12 @@ clean-machine acceptance. See the [rc2 candidate notes](Notes/29-release-candida
   are removed; non-ASCII path and query text is sent as UTF-8 percent escapes,
   and internationalized host names are converted to Punycode. Already encoded
   and signed URLs are sent unchanged. The panel title shows the decoded file name.
+- **Full download only with consent:** when a server ignores byte ranges, the
+  File Manager warns that the entire archive (with its size, when known) must be
+  downloaded and continues only if the user confirms; Cancel is the default and
+  the answer is not remembered. The console needs `-shttp-full-download`. The copy
+  is a temporary file deleted when the archive is closed; it is downloaded from a
+  single request, can be cancelled, and is not stored in the persistent cache.
 - **Sharing pages:** when a link returns an HTML page instead of the archive, the
   error explains how to copy the direct download link from the browser.
 - **File Manager network progress:** downloaded body bytes, an approximate total
@@ -206,6 +212,9 @@ $sevenzip = '.\.build\msvc\release-candidate\7z.exe'
 
 # For servers without a strong ETag:
 & $sevenzip l 'https://example.com/archive.zip' -shttp-no-etag
+
+# For servers without byte-range support (downloads the entire archive):
+& $sevenzip x 'https://example.com/archive.zip' -shttp-full-download
 ```
 
 These URLs are placeholders. The unified RAR selection described above belongs
@@ -218,8 +227,16 @@ their existing behavior.
   responses and a known total size are required. Strict mode additionally needs
   a strong ETag on every response.
 - Remote archives are read-only and currently single-volume.
-- Browser login/cookies, sharing-page resolution, proxy authentication
-  and automatic full-download fallback are not implemented.
+- Browser login/cookies, sharing-page resolution and proxy authentication are
+  not implemented.
+- Servers without byte-range support (a full **HTTP 200** response) can be opened
+  only by downloading the entire archive, after explicit consent (File Manager
+  warning; console `-shttp-full-download`). The download must not be
+  content-encoded and must match its `Content-Length` when one is sent; without a
+  length, an early closed connection cannot be detected and only the archive
+  handlers' integrity checks apply. An interrupted full download is not resumed
+  or retried automatically. The temporary copy uses the Windows TEMP folder and
+  needs free space for the whole archive.
 - Failed partial ranges restart from their beginning; retry bytes count toward
   actual downloads. Source identity, range and size checks remain active.
   ETag bypass retains its existing same-size-change limitation.

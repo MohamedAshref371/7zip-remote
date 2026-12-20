@@ -19,6 +19,10 @@ public:
   bool ExactHttpReads = false;
   unsigned HttpBlockSize = 256u << 10;
   NWindows::CHttpDiskCacheOptions HttpCacheOptions;
+  bool FullHttpDownload = false; // in: the user consented to download the entire archive
+  bool HttpRangesUnsupported = false; // out: only a full download can open this URL
+  bool HttpFullSizeKnown = false;
+  UInt64 HttpFullSize = 0;
   #endif
   UString Password;
 

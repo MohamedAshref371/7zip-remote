@@ -14,6 +14,7 @@ struct CListOptions
   bool DisablePercents;
   #ifdef Z7_HTTP
   bool SkipHttpETag;
+  bool FullHttpDownload;
   #endif
 
   CListOptions():
@@ -22,6 +23,7 @@ struct CListOptions
     DisablePercents(false)
     #ifdef Z7_HTTP
     , SkipHttpETag(false)
+    , FullHttpDownload(false)
     #endif
     {}
 };

@@ -212,6 +212,7 @@ enum Enum
 
   #ifdef Z7_HTTP
   , kHttpNoETag
+  , kHttpFullDownload
   #endif
 
   #ifndef Z7_NO_CRYPTO
@@ -368,6 +369,7 @@ static const CSwitchForm kSwitchForms[] =
 
   #ifdef Z7_HTTP
   , { "shttp-no-etag", SWFRM_SIMPLE }
+  , { "shttp-full-download", SWFRM_SIMPLE }
   #endif
 
   #ifndef Z7_NO_CRYPTO
@@ -1579,6 +1581,12 @@ void CArcCmdLineParser::Parse2(CArcCmdLineOptions &options)
     if (!isExtractOrList || !IsHttpArchiveUrl(options.ArchiveName))
       throw CArcCmdLineException("-shttp-no-etag requires l/x/e/t with a direct HTTP(S) URL");
     options.ExtractOptions.SkipHttpETag = true;
+  }
+  if (parser[NKey::kHttpFullDownload].ThereIs)
+  {
+    if (!isExtractOrList || !IsHttpArchiveUrl(options.ArchiveName))
+      throw CArcCmdLineException("-shttp-full-download requires l/x/e/t with a direct HTTP(S) URL");
+    options.ExtractOptions.FullHttpDownload = true;
   }
   #endif
 

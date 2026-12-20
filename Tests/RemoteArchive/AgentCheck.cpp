@@ -495,6 +495,7 @@ int __cdecl wmain(int argc, wchar_t **argv)
     }
     if (wcscmp(argv[i], L"--skip-http-etag") == 0) manager->SetSkipHttpETag(true);
     if (wcscmp(argv[i], L"--exact-http-reads") == 0) manager->SetExactHttpReads(true);
+    if (wcscmp(argv[i], L"--full-http-download") == 0) manager->SetFullHttpDownload(true);
     if (wcsncmp(argv[i], L"--http-block-kib=", 17) == 0)
       manager->SetHttpBlockSize((unsigned)_wtoi(argv[i] + 17) << 10);
     if (wcsncmp(argv[i], L"--format=", 9) == 0) arcFormat = argv[i] + 9;
@@ -526,12 +527,19 @@ int __cdecl wmain(int argc, wchar_t **argv)
     {
       fprintf(stderr, "Open HRESULT %08lx\n", (unsigned long)result);
       fprintf(stderr, "%s\n", UnicodeStringToMultiByte(manager->GetRemoteError(), CP_UTF8).Ptr());
+      UInt64 fullSize = 0;
+      bool fullSizeKnown = false;
+      if (manager->GetRemoteRangesUnsupported(fullSize, fullSizeKnown))
+        fprintf(stderr, "RANGES_UNSUPPORTED %llu %u\n", (unsigned long long)fullSize, fullSizeKnown ? 1u : 0u);
       return result == E_ABORT ? 3 : 1;
     }
     callback->Cancel = true;
     CHECK(callback->NetworkMonotonic);
     CHECK(callback->NetworkDefined == remote);
     callback->PrintNetwork("open");
+    if (remote)
+      printf("FULL_DOWNLOAD %u\n", static_cast<CAgentFolder *>((IFolderFolder *)folder)
+          ->_agentSpec->RemoteSource.Spec->Source.IsFullDownload() ? 1u : 0u);
   } // Destroy the open callback before subsequent reads: no retained raw pointer.
   CHECK_HR(folder->LoadItems());
   if (showOpenFiles)

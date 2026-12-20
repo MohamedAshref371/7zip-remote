@@ -460,6 +460,18 @@ public:
 void GetFolderError(CMyComPtr<IFolderFolder> &folder, UString &s);
 
 #ifdef Z7_HTTP
+// Downloading the entire archive defeats remote browsing: ask every time, with
+// Cancel as the default, and never remember the answer.
+static bool ConfirmRemoteFullDownload(HWND parent, bool sizeKnown, UInt64 size)
+{
+  const UString sizeText = sizeKnown ? RemoteSelectionSize(size) : RemoteLang(L"size unknown");
+  return MessageBoxW(parent,
+      RemoteLangFormat(L"The server does not support partial downloads for this URL, so the archive cannot be browsed remotely.\n\n"
+      L"Continuing downloads the entire archive ({0}) to a temporary file that is deleted when the archive is closed. This may take a long time and use a lot of data.\n\n"
+      L"Download the entire archive?", sizeText),
+      RemoteLang(L"Full download required"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
 HRESULT CPanel::OpenRemoteArchive(const UString &url, const UString &arcFormat, COpenResult &openRes,
     bool skipHttpETag, const NWindows::CHttpDiskCacheOptions *cacheOptions, bool exactHttpReads,
     unsigned httpBlockSize)
@@ -468,14 +480,23 @@ HRESULT CPanel::OpenRemoteArchive(const UString &url, const UString &arcFormat, 
   CDisableNotify disableNotify(*this);
   openRes.ArchiveIsOpened = false;
   openRes.Encrypted = false;
+  for (bool fullDownload = false;; fullDownload = true)
+  {
   CFfpOpen ffp;
   ffp.SkipHttpETag = skipHttpETag;
   ffp.ExactHttpReads = exactHttpReads;
   ffp.HttpBlockSize = httpBlockSize;
+  ffp.FullHttpDownload = fullDownload;
   if (cacheOptions) ffp.HttpCacheOptions = *cacheOptions;
   const HRESULT res = ffp.OpenFileFolderPlugin(NULL, us2fs(url), arcFormat, GetParent());
   openRes.Encrypted = ffp.Encrypted;
   openRes.ErrorMessage = ffp.ErrorMessage;
+  if (res != S_OK && !fullDownload && ffp.HttpRangesUnsupported)
+  {
+    if (!ConfirmRemoteFullDownload(GetParent(), ffp.HttpFullSizeKnown, ffp.HttpFullSize))
+      return E_ABORT; // Declining cancels this open; nothing more is downloaded.
+    continue;
+  }
   if (res != S_OK)
   {
     if (res != E_ABORT)
@@ -500,7 +521,7 @@ HRESULT CPanel::OpenRemoteArchive(const UString &url, const UString &arcFormat, 
         && cacheStatus->GetCacheStatus(&status, &id) == S_OK && id && *id)
       link.HttpCacheOptions.ReuseId = (const wchar_t *)id;
   }
-  link.RelPath = skipHttpETag ? "[HTTP; ETag off] " : "[HTTP] ";
+  link.RelPath = fullDownload ? "[HTTP; full download] " : skipHttpETag ? "[HTTP; ETag off] " : "[HTTP] ";
   link.RelPath += CRemoteArchiveSource::DisplayNameFromUrl(url);
   link.VirtualPath = link.RelPath;
   link.ParentFolderPath = _parentFolders.IsEmpty() ? _currentFolderPrefix : _parentFolders[0].ParentFolderPath;
@@ -518,6 +539,7 @@ HRESULT CPanel::OpenRemoteArchive(const UString &url, const UString &arcFormat, 
   _thereAreDeletedItems = false;
   openRes.ArchiveIsOpened = true;
   return S_OK;
+  }
 }
 
 class CRemoteOpenDialog Z7_final: public NWindows::NControl::CModalDialog

@@ -253,6 +253,7 @@ public:
   bool ExactHttpReads = false;
   unsigned HttpBlockSize = 256u << 10;
   NWindows::CHttpDiskCacheOptions HttpCacheOptions;
+  bool FullHttpDownload = false; // explicit consent for this open only
   bool IsRemote() const { return RemoteSource.Spec != NULL; }
   #endif
   
@@ -377,6 +378,10 @@ Z7_CLASS_IMP_COM_1(
   bool WasLoaded;
   #ifdef Z7_HTTP
   UString RemoteError;
+  bool RemoteRangesUnsupported = false;
+  bool RemoteFullSizeKnown = false;
+  UInt64 RemoteFullSize = 0;
+  bool FullHttpDownload = false;
   bool SkipHttpETag = false;
   bool ExactHttpReads = false;
   unsigned HttpBlockSize = 256u << 10;
@@ -395,6 +400,14 @@ public:
   void SetExactHttpReads(bool exact) { ExactHttpReads = exact; }
   void SetHttpBlockSize(unsigned size) { HttpBlockSize = size; }
   void SetHttpCacheOptions(const NWindows::CHttpDiskCacheOptions &options) { HttpCacheOptions = options; }
+  void SetFullHttpDownload(bool full) { FullHttpDownload = full; }
+  // After a failed open: the server ignores byte ranges, so only a full download can open it.
+  bool GetRemoteRangesUnsupported(UInt64 &size, bool &sizeKnown) const
+  {
+    size = RemoteFullSize;
+    sizeKnown = RemoteFullSizeKnown;
+    return RemoteRangesUnsupported;
+  }
   #endif
 };
 

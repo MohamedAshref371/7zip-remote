@@ -105,14 +105,24 @@ Z7_COM7F_IMF(CArchiveFolderManager::OpenFolderFile(IInStream *inStream,
   agent->ExactHttpReads = ExactHttpReads;
   agent->HttpBlockSize = HttpBlockSize;
   agent->HttpCacheOptions = HttpCacheOptions;
+  agent->FullHttpDownload = FullHttpDownload;
   #endif
   CMyComPtr<IInFolderArchive> archive = agent;
   
   const HRESULT res = archive->Open(inStream, filePath, arcFormat, NULL, openArchiveCallback);
   #ifdef Z7_HTTP
   RemoteError.Empty();
+  RemoteRangesUnsupported = RemoteFullSizeKnown = false;
+  RemoteFullSize = 0;
   if (agent->IsRemote() && !agent->RemoteSource.Spec->Source.Error.empty())
     RemoteError = agent->RemoteSource.ErrorMessage().Ptr();
+  if (agent->IsRemote() && res != S_OK)
+  {
+    const NWindows::CHttpRangeSource &source = agent->RemoteSource.Spec->Source;
+    RemoteRangesUnsupported = source.RangesUnsupported && !source.IsFullDownload();
+    RemoteFullSizeKnown = source.FullSizeKnown;
+    RemoteFullSize = source.FullSize;
+  }
   #endif
   
   if (res != S_OK)

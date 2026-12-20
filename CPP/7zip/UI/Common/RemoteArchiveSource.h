@@ -52,6 +52,15 @@ public:
     return message;
   }
 
+  // Console diagnostics also name the switch that allows a full download.
+  AString ConsoleErrorMessage() const
+  {
+    AString message = ErrorMessage();
+    if (Spec->Source.RangesUnsupported && !Spec->Source.IsFullDownload())
+      message += "\nTo download the entire archive to a temporary file instead, add -shttp-full-download.";
+    return message;
+  }
+
   static int HexValue(wchar_t c)
   {
     if (c >= L'0' && c <= L'9') return c - L'0';
@@ -126,12 +135,14 @@ public:
     return Spec->Open(url, options);
   }
 
-  HRESULT Open(const UString &url, IOpenCallbackUI *callback, bool skipETagVerification = false)
+  HRESULT Open(const UString &url, IOpenCallbackUI *callback, bool skipETagVerification = false,
+      bool fullDownload = false)
   {
     NWindows::CHttpRangeOptions options;
     options.CancelCheck = CheckBreak;
     options.CancelContext = callback;
     options.SkipETagVerification = skipETagVerification;
+    options.FullDownload = fullDownload;
     return Open(url, options);
   }
 };

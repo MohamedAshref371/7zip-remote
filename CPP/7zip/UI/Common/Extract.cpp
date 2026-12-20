@@ -313,10 +313,11 @@ HRESULT Extract(
   const bool isRemote = !options.StdInMode && numArcs == 1 && IsHttpArchiveUrl(arcPaths[0]);
   if (isRemote)
   {
-    const HRESULT res = remote.Open(arcPaths[0], openCallback, options.SkipHttpETag);
+    const HRESULT res = remote.Open(arcPaths[0], openCallback, options.SkipHttpETag,
+        options.FullHttpDownload);
     if (res != S_OK)
     {
-      errorMessage = remote.ErrorMessage().Ptr();
+      errorMessage = remote.ConsoleErrorMessage().Ptr();
       return res;
     }
   }

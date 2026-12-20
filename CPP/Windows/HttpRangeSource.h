@@ -23,6 +23,9 @@ struct CHttpRangeOptions
   bool ExactReads = false; // no block rounding/read-ahead; cache variable-sized parts
   unsigned BlockSize = 256u << 10; // block mode: 32, 64, 128, or 256 KiB
   CHttpDiskCacheOptions DiskCache;
+  // Explicit per-open consent: when the server ignores byte ranges, download the
+  // entire archive into a temporary file deleted on close. Never set by default.
+  bool FullDownload = false;
   void (*Progress)(void *, ULONGLONG, ULONGLONG, ULONGLONG) = NULL;
   void *ProgressContext = NULL; // scoped to the current operation
   void (*OperationStage)(void *, unsigned) = NULL;
@@ -57,6 +60,8 @@ class CHttpRangeSource
   bool _retryable = false;
   unsigned _retryDelayMs = 0;
   CHttpRangeOptions _options;
+  HANDLE _file = INVALID_HANDLE_VALUE; // full-download copy; FILE_FLAG_DELETE_ON_CLOSE
+  HRESULT ReadLocal(ULONGLONG start, unsigned length, std::vector<unsigned char> &data);
   HRESULT Request(ULONGLONG start, unsigned length, bool probe,
       std::vector<unsigned char> &data);
   HRESULT RequestOnce(ULONGLONG start, unsigned length, bool probe,
@@ -75,6 +80,12 @@ public:
   ULONGLONG Downloaded = 0; // body bytes actually read, including rejected bodies
   unsigned Status = 0;
   std::string Error;
+  // Set when the server answered the probe with the entire archive (HTTP 200).
+  // FullSize is its Content-Length when FullSizeKnown; the UI asks for consent.
+  bool RangesUnsupported = false;
+  bool FullSizeKnown = false;
+  ULONGLONG FullSize = 0;
+  bool IsFullDownload() const { return _file != INVALID_HANDLE_VALUE; }
   HRESULT Open(const wchar_t *url, const CHttpRangeOptions &options);
   HRESULT Fetch(ULONGLONG start, unsigned length, std::vector<unsigned char> &data);
   bool IsCancelled() const;

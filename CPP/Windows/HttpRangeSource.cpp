@@ -296,7 +296,26 @@ bool IsHtmlType(const std::wstring &type)
 
 const char kInvalidUrlMessage[] = "The URL contains characters that cannot be used in a web address. Copy the link again and retry.";
 
+const char kTempReadMessage[] = "Cannot read the downloaded archive from the temporary file.";
+
 const char kWebPageMessage[] = "This link opens a web page, not the archive file. Open the link in a browser, start the download, then copy the direct download link (for example, from the browser's downloads list) and open that link instead.";
+
+const char kNoRangesMessage[] = "The server does not support partial downloads for this URL. Download the archive locally to open it.";
+
+// A private temporary file that the system deletes when its handle is closed,
+// including when the process ends unexpectedly.
+HANDLE CreateDownloadFile()
+{
+  wchar_t folder[MAX_PATH + 1];
+  const DWORD size = GetTempPathW(MAX_PATH + 1, folder);
+  if (!size || size > MAX_PATH) return INVALID_HANDLE_VALUE;
+  wchar_t name[MAX_PATH];
+  if (!GetTempFileNameW(folder, L"7zr", 0, name)) return INVALID_HANDLE_VALUE;
+  const HANDLE file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+  if (file == INVALID_HANDLE_VALUE) DeleteFileW(name);
+  return file;
+}
 
 typedef int (WINAPI *Func_IdnToAscii)(DWORD, LPCWSTR, int, LPWSTR, int);
 
@@ -393,6 +412,7 @@ bool NormalizeHttpUrlInput(const std::wstring &input, std::wstring &url)
 
 CHttpRangeSource::~CHttpRangeSource()
 {
+  if (_file != INVALID_HANDLE_VALUE) CloseHandle(_file);
   if (_connection) WinHttpCloseHandle(_connection);
   if (_session) WinHttpCloseHandle(_session);
 }
@@ -509,7 +529,30 @@ HRESULT CHttpRangeSource::Fetch(ULONGLONG start, unsigned length,
   if (!_ready) return E_UNEXPECTED;
   if (!length || start >= Size || length > Size - start)
     return Fail("Invalid requested byte range.", E_INVALIDARG);
+  if (IsFullDownload()) return ReadLocal(start, length, data);
   return Request(start, length, false, data);
+}
+
+HRESULT CHttpRangeSource::ReadLocal(ULONGLONG start, unsigned length,
+    std::vector<unsigned char> &data)
+{
+  data.clear();
+  std::vector<unsigned char> bytes(length);
+  LARGE_INTEGER position;
+  position.QuadPart = static_cast<LONGLONG>(start);
+  if (!SetFilePointerEx(_file, position, NULL, FILE_BEGIN))
+    return Fail(kTempReadMessage, LastErrorResult());
+  unsigned done = 0;
+  while (done < length)
+  {
+    DWORD got = 0;
+    if (!ReadFile(_file, bytes.data() + done, length - done, &got, NULL))
+      return Fail(kTempReadMessage, LastErrorResult());
+    if (!got) return Fail(kTempReadMessage);
+    done += got;
+  }
+  data.swap(bytes);
+  return S_OK;
 }
 
 HRESULT CHttpRangeSource::Request(ULONGLONG start, unsigned length, bool probe,
@@ -640,7 +683,78 @@ HRESULT CHttpRangeSource::RequestOnce(ULONGLONG start, unsigned length, bool pro
   const bool html = Header(request.Value, WINHTTP_QUERY_CONTENT_TYPE, pageType) == S_OK
       && IsHtmlType(pageType);
   if (status == 200 && html) return Fail(kWebPageMessage);
-  if (status == 200) return Fail("The server does not support partial downloads for this URL. Download the archive locally to open it.");
+  if (status == 200 && !probe) return Fail(kNoRangesMessage);
+  if (status == 200)
+  {
+    // The server sent the entire archive instead of the requested byte.
+    std::wstring fullLength;
+    FullSizeKnown = false;
+    FullSize = 0;
+    const HRESULT lengthResult = Header(request.Value, WINHTTP_QUERY_CONTENT_LENGTH, fullLength);
+    if (FAILED(lengthResult)) return Fail("Invalid Content-Length headers.");
+    if (lengthResult == S_OK)
+    {
+      const wchar_t *p = fullLength.c_str();
+      if (!Number(p, FullSize) || *p
+          || FullSize > static_cast<ULONGLONG>((std::numeric_limits<LONGLONG>::max)()))
+        return Fail("Invalid Content-Length headers.");
+      FullSizeKnown = true;
+    }
+    RangesUnsupported = true;
+    // Downloading everything defeats remote browsing: only with explicit consent.
+    if (!_options.FullDownload) return Fail(kNoRangesMessage);
+    std::wstring fullEncoding;
+    const HRESULT encodingResult = Header(request.Value, WINHTTP_QUERY_CONTENT_ENCODING, fullEncoding);
+    if (FAILED(encodingResult) || (encodingResult == S_OK && _wcsicmp(fullEncoding.c_str(), L"identity") != 0))
+      return Fail("Compressed (encoded) HTTP responses are not supported. Download the archive locally to open it.");
+    const HANDLE file = CreateDownloadFile();
+    if (file == INVALID_HANDLE_VALUE)
+      return Fail("Cannot create a temporary file for the full download. Check free disk space and the TEMP folder.", LastErrorResult());
+    struct CFileGuard
+    {
+      HANDLE File;
+      ~CFileGuard() { if (File != INVALID_HANDLE_VALUE) CloseHandle(File); }
+    } guard = { file };
+    Size = FullSizeKnown ? FullSize : 0;
+    ReportProgress();
+    body.resize(65536);
+    ULONGLONG done = 0;
+    for (;;)
+    {
+      if (IsCancelled()) return Fail("Cancelled.", E_ABORT);
+      // A large download may take longer than one request deadline; the
+      // deadline applies to each read instead, so a stalled server still fails.
+      begun = GetTickCount();
+      request.Prepare();
+      pending = wait(WinHttpReadData(request.Value, body.data(), static_cast<DWORD>(body.size()), NULL));
+      if (pending != S_OK)
+      {
+        _retryable = false; // Never restart a full download without the user.
+        if (pending == E_ABORT) return pending;
+        return Fail("The full download was interrupted. Check your connection and reopen the archive.", pending);
+      }
+      const DWORD got = request.ReadSize;
+      if (!got) break;
+      Downloaded += got;
+      if (FullSizeKnown && got > FullSize - done)
+        return Fail("The server sent more data than the declared archive size.");
+      if (done + got > static_cast<ULONGLONG>((std::numeric_limits<LONGLONG>::max)()))
+        return Fail("The server sent more data than the declared archive size.");
+      DWORD written = 0;
+      if (!WriteFile(file, body.data(), got, &written, NULL) || written != got)
+        return Fail("Cannot write the full download to the temporary file. Check free disk space.", LastErrorResult());
+      done += got;
+      ReportProgress();
+    }
+    if (FullSizeKnown && done != FullSize)
+      return Fail("The full download was interrupted. Check your connection and reopen the archive.");
+    guard.File = INVALID_HANDLE_VALUE;
+    _file = file;
+    Size = done;
+    _etag.clear(); // The local copy cannot change; no validators are needed.
+    ReportProgress();
+    return S_OK;
+  }
   if (status == 401) return Fail("The server requires authentication. Browser login sessions are not supported; use a direct download URL that grants access.");
   if (status == 403) return Fail("The server denied access. The download link may have expired; obtain a fresh direct download URL and check access permissions.");
   if (status == 404 || status == 410) return Fail("The archive was not found or is no longer available. Check the URL or obtain a fresh download link.");

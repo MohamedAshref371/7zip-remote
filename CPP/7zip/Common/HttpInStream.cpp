@@ -10,9 +10,12 @@
 bool CHttpInStream::EstimateMissingBytes(std::vector<CHttpReadRange> ranges, UInt64 &bytes) const
 {
   bytes = 0;
+  for (const auto &range : ranges)
+    if (range.Start > Source.Size || range.Size > Source.Size - range.Start) return false;
+  // A full download is complete before browsing starts.
+  if (Source.IsFullDownload()) return true;
   for (auto &range : ranges)
   {
-    if (range.Start > Source.Size || range.Size > Source.Size - range.Start) return false;
     if (!range.Size) continue;
     if (_exactReads) continue;
     const UInt64 end = range.Start + range.Size;
@@ -83,7 +86,11 @@ HRESULT CHttpInStream::Open(const wchar_t *url, const NWindows::CHttpRangeOption
     std::wstring normalized;
     if (!url || !NWindows::NormalizeHttpUrlInput(url, normalized)) normalized.clear();
     _failure = Source.Open(url && !normalized.empty() ? normalized.c_str() : url, options);
-    if (_failure == S_OK)
+    if (_failure == S_OK && Source.IsFullDownload())
+      // Without byte ranges a saved cache cannot be revalidated; the local copy
+      // already serves every read.
+      DiskCache.Status = L"Entire archive downloaded to a temporary file";
+    else if (_failure == S_OK)
     {
       if (options.DiskCache.Enabled) Source.ReportStage(NWindows::kHttpCheckingCache);
       try { _failure = DiskCache.Open(options.DiskCache, normalized.c_str(), Source, _exactReads, _blockSize); }

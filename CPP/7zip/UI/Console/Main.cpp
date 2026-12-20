@@ -135,8 +135,10 @@ static const char * const kHelpString =
     " <command> [<switches>...] <archive_name> [<file_names>...] [@listfile]\n"
     #ifdef Z7_HTTP
     "  HTTP support: l/x/e/t accept a direct HTTP(S) URL (single-volume, read-only).\n"
-    "  Requires byte ranges and, by default, a strong ETag; no redirects or full-download fallback.\n"
+    "  Requires byte ranges and, by default, a strong ETag.\n"
     "  -shttp-no-etag : Skip ETag verification for this URL; file changes may go undetected.\n"
+    "  -shttp-full-download : If the server does not support byte ranges, download the\n"
+    "    entire archive to a temporary file (deleted afterwards) instead of failing.\n"
     #endif
     "\n"
     "<Commands>\n"
@@ -1312,6 +1314,8 @@ int Main2(
     {
       if (options.ExtractOptions.SkipHttpETag && g_ErrStream)
         *g_ErrStream << "WARNING: ETag verification is disabled for this remote archive." << endl;
+      if (options.ExtractOptions.FullHttpDownload && g_ErrStream)
+        *g_ErrStream << "WARNING: If the server does not support partial downloads, the entire archive will be downloaded to a temporary file." << endl;
       ArchivePathsSorted.Add(options.ArchiveName);
       ArchivePathsFullSorted.Add(options.ArchiveName);
     }
@@ -1539,6 +1543,7 @@ int Main2(
       lo.DisablePercents = options.DisablePercents;
       #ifdef Z7_HTTP
       lo.SkipHttpETag = options.ExtractOptions.SkipHttpETag;
+      lo.FullHttpDownload = options.ExtractOptions.FullHttpDownload;
       #endif
 
       hresultMain = ListArchives(

@@ -174,6 +174,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(page)
             return
+        if mode.startswith("full"):
+            # A server without byte-range support: always the entire archive.
+            body = bytes(i % 251 for i in range(total)) if virtual else blob
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("ETag", self.server.etag)
+            if mode == "full-encoded":
+                self.send_header("Content-Encoding", "gzip")
+            if mode == "full-chunked":
+                self.send_header("Transfer-Encoding", "chunked")
+            elif mode == "full-unknown":
+                self.close_connection = True  # length delimited by closing the connection
+            else:
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if mode == "full-chunked":
+                for offset in range(0, len(body), 8192):
+                    block = body[offset:offset + 8192]
+                    self.wfile.write(f"{len(block):x}\r\n".encode() + block + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+            elif mode == "full-stall":
+                self.wfile.write(body[:len(body) // 2])
+                self.wfile.flush()
+                self.hold_until_disconnected()
+            else:
+                self.wfile.write(body)
+            return
         if mode == "ignore":
             self.send_response(200)
             self.send_header("Content-Length", str(total))

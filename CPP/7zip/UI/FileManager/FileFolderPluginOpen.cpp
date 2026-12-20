@@ -30,6 +30,9 @@ struct CThreadArchiveOpen
   #ifdef Z7_HTTP
   CArchiveFolderManager *ManagerSpec;
   UString RemoteError;
+  bool RangesUnsupported = false;
+  bool FullSizeKnown = false;
+  UInt64 FullSize = 0;
   #endif
   CMyComPtr<IProgress> OpenCallbackProgress;
   
@@ -52,6 +55,7 @@ struct CThreadArchiveOpen
       Result = FolderManager->OpenFolderFile(InStream, Path, ArcFormat, &Folder, OpenCallbackProgress);
       #ifdef Z7_HTTP
       RemoteError = ManagerSpec->GetRemoteError();
+      RangesUnsupported = ManagerSpec->GetRemoteRangesUnsupported(FullSize, FullSizeKnown);
       #endif
     }
     catch(...) { Result = E_FAIL; }
@@ -314,6 +318,7 @@ HRESULT CFfpOpen::OpenFileFolderPlugin(IInStream *inStream,
       manager->SetExactHttpReads(ExactHttpReads);
       manager->SetHttpBlockSize(HttpBlockSize);
       manager->SetHttpCacheOptions(HttpCacheOptions);
+      manager->SetFullHttpDownload(FullHttpDownload);
       #endif
     }
     /*
@@ -382,6 +387,9 @@ HRESULT CFfpOpen::OpenFileFolderPlugin(IInStream *inStream,
     t.OpenCallbackProgress.Release();
     #ifdef Z7_HTTP
     if (!t.RemoteError.IsEmpty()) ErrorMessage = RemoteLangMessage(t.RemoteError);
+    HttpRangesUnsupported = t.RangesUnsupported;
+    HttpFullSizeKnown = t.FullSizeKnown;
+    HttpFullSize = t.FullSize;
     #endif
 
     if (t.Result != S_FALSE && t.Result != S_OK)

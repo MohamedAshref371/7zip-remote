@@ -1774,6 +1774,7 @@ Z7_COM7F_IMF(CAgent::Open(
     remoteOptions.ExactReads = ExactHttpReads;
     remoteOptions.BlockSize = HttpBlockSize;
     remoteOptions.DiskCache = HttpCacheOptions;
+    remoteOptions.FullDownload = FullHttpDownload;
     RINOK(RemoteSource.Open(_archiveFilePath, remoteOptions))
     inStream = RemoteSource.Stream;
     _archiveFilePath = RemoteSource.DisplayName;

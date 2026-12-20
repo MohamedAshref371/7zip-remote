@@ -805,3 +805,23 @@ Download block size:
 The URL contains characters that cannot be used in a web address. Copy the link again and retry.
 900135
 This link opens a web page, not the archive file. Open the link in a browser, start the download, then copy the direct download link (for example, from the browser's downloads list) and open that link instead.
+900136
+Compressed (encoded) HTTP responses are not supported. Download the archive locally to open it.
+900137
+Cannot create a temporary file for the full download. Check free disk space and the TEMP folder.
+900138
+The full download was interrupted. Check your connection and reopen the archive.
+900139
+The server sent more data than the declared archive size.
+900140
+Cannot write the full download to the temporary file. Check free disk space.
+900141
+Cannot read the downloaded archive from the temporary file.
+900142
+size unknown
+900143
+The server does not support partial downloads for this URL, so the archive cannot be browsed remotely.\n\nContinuing downloads the entire archive ({0}) to a temporary file that is deleted when the archive is closed. This may take a long time and use a lot of data.\n\nDownload the entire archive?
+900144
+Full download required
+900145
+Entire archive downloaded to a temporary file

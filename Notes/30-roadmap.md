@@ -23,7 +23,7 @@ Sizes: **S** = hours, **M** = one or two days, **L** = about a week.
 |---|---|---|---|
 | 1.1 | Use the system proxy configuration (Windows 8.1+: system settings, PAC and WPAD; older Windows: the user's static proxy, then WinHTTP's own setting) | M | Done; needs desktop acceptance behind a real proxy |
 | 1.2 | Accept pasted URLs as browsers do: trim whitespace, drop the fragment, UTF-8 percent-encode non-ASCII path/query text, convert internationalized host names to Punycode | M | Done |
-| 1.3 | Opt-in full-download fallback for servers without byte ranges: never automatic, only after the user confirms a warning (see the design constraints below); temporary file, cancellable, reuses the cache | L | Planned |
+| 1.3 | Opt-in full-download fallback for servers without byte ranges: never automatic, only after the user confirms a warning; temporary file deleted on close, cancellable | L | Done; File Manager warning needs desktop acceptance |
 | 1.4 | Proxy and Unicode URL integration tests | M | `test_url_input.py` added to the release gate; proxy acceptance is manual |
 | 1.5 | Proxy authentication with the signed-in Windows account (NTLM/Negotiate on HTTP 407 only; server authentication stays disabled) | M | Planned |
 
@@ -73,31 +73,6 @@ Results are recorded in a stable acceptance note before tagging v1.0.0.
 | 5.6 | Browser integration through a registered protocol handler | L |
 | 5.7 | Documented procedure for merging each upstream 7-Zip release | Ongoing |
 
-## Design constraints for planned items
-
-### 1.3 Full-download fallback requires explicit consent
-
-Downloading the whole archive contradicts the purpose of the project, so the
-fallback is never taken silently:
-
-- When the server does not honor byte ranges, the open still fails by default
-  with the current diagnostic. The fallback is only offered, never automatic.
-- The File Manager shows a warning that the server does not support partial
-  downloads and that continuing downloads the entire archive, with its size
-  when the server reports one (or a note that the size is unknown). The user
-  must confirm; the default button is **Cancel**, and declining leaves the
-  current error behavior unchanged.
-- The console never falls back without an explicit switch; without it the
-  command fails as it does today. There is no interactive prompt that a script
-  could block on.
-- The consent applies to one open only and is not remembered per host, unless a
-  later item adds an explicit, visible setting for it.
-- The warning text follows the localization rules (new IDs in
-  `RemoteLangStrings.inc`, `Lang/en.ttt`, `Lang/ar.txt`) and contains no URL.
-- Loopback tests cover a server without range support: declined (open fails,
-  nothing downloaded beyond the probe), accepted (full download, cancellable,
-  temporary file removed), and the console with and without the switch.
-
 ## Notes on completed items
 
 ### 1.1 System proxy
@@ -129,6 +104,43 @@ Redirect `Location` values keep the strict ASCII validation.
 The panel title now shows the decoded file name (for example, `ملف.zip`)
 instead of underscores. Path separators, control characters and bidirectional
 override characters are still replaced.
+
+### 1.3 Full download with explicit consent
+
+Downloading the entire archive contradicts the purpose of the project, so it
+never happens silently. When the probe receives a full `HTTP 200` response, the
+transport records `RangesUnsupported` and the response's `Content-Length` (if
+any) and fails as before, after reading nothing beyond the response headers.
+
+- **File Manager:** the open is offered again only after a warning that the
+  server does not support partial downloads, that the entire archive (its size,
+  or "size unknown") will be downloaded to a temporary file deleted on close,
+  and that this may take long and use a lot of data. The default button is
+  **No**; declining cancels the open and keeps the previous view. The consent
+  applies to that open only (Refresh or renewal asks again). The panel title
+  shows `[HTTP; full download]`.
+- **Console:** `-shttp-full-download` (l/x/e/t with a URL only) allows it and
+  prints a warning; without it the error names the switch. There is no prompt
+  that could block a script.
+- **Transport:** with consent the body of the same probe response is written to
+  a `FILE_FLAG_DELETE_ON_CLOSE` file in the Windows TEMP folder, so no second
+  request is made and the copy disappears even if the process ends abnormally.
+  Content encodings are rejected, a declared `Content-Length` must be met
+  exactly, and the request deadline applies to each read rather than to the whole
+  download, so a stalled server still fails. An interrupted download is never
+  retried automatically. Cancellation is checked during every wait.
+- **Reads and cache:** all later reads come from the temporary file; extraction
+  makes no HTTP requests and the selection estimate is zero. The persistent cache
+  is not used for full downloads, because without byte ranges a saved copy cannot
+  be revalidated; the cache status reads "Entire archive downloaded to a
+  temporary file".
+
+`test_full_download.py` covers declined opens (console and Agent, known and
+unknown size), accepted opens with a declared length, an unknown length and
+chunked coding, extraction from the copy with a single request, servers that do
+support ranges (switch unused), unmet lengths, encodings, web pages, a stalled
+body, Agent cancellation, switch validation and removal of every temporary file.
+The warning dialog itself needs desktop acceptance.
 
 ### 2.1 Web page detection
 

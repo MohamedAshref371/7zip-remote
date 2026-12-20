@@ -1124,13 +1124,14 @@ HRESULT ListArchives(
     CRemoteArchiveSource remote;
     if (isRemote)
     {
-      const HRESULT res = remote.Open(arcPath, &openCallback, listOptions.SkipHttpETag);
+      const HRESULT res = remote.Open(arcPath, &openCallback, listOptions.SkipHttpETag,
+          listOptions.FullHttpDownload);
       arcPath = remote.DisplayName;
       if (res != S_OK)
       {
         if (res == E_ABORT) return res;
         if (g_ErrStream)
-          *g_ErrStream << "ERROR: " << remote.ErrorMessage().Ptr() << endl;
+          *g_ErrStream << "ERROR: " << remote.ConsoleErrorMessage().Ptr() << endl;
         lastError = res;
         ++numErrors;
         continue;

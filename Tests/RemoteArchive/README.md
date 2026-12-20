@@ -94,6 +94,22 @@ python Tests/RemoteArchive/test_redirect.py --exe .build/msvc/redirects/7z.exe -
 The manual fixture server also prints `redirect_url` for Open URL, selected
 extraction, Refresh and cancellation acceptance tests.
 
+## Full download with consent
+
+Fixture modes `full`, `full-unknown`, `full-chunked`, `full-encoded` and
+`full-stall` answer every request with the entire archive (HTTP 200), as servers
+without byte-range support do. `test_full_download.py` checks that the console
+fails without `-shttp-full-download` and names the switch, that the Agent reports
+the size for the File Manager warning, and that accepted opens download once into
+a temporary file that is always removed. The warning dialog needs desktop
+acceptance: open `<fixture>/full/sample.zip` in Open URL, decline (nothing opens),
+then accept (the panel shows `[HTTP; full download]`).
+
+```powershell
+python Tests/RemoteArchive/build_msvc.py --http --rebuild --agent-check --bin-dir .build/msvc/full-download
+python Tests/RemoteArchive/test_full_download.py --exe .build/msvc/full-download/7z.exe --agent .build/msvc/full-download/agentcheck.exe
+```
+
 ## Optional ETag verification bypass
 
 The transport and console verify ETags by default. File Manager's
